@@ -1,0 +1,276 @@
+# Week 7: Text and Multimodal AI
+
+**Student:** Zubeda Raheem  
+**Subject:** Introduction to Applied AI  
+**Project:** Malaria diagnosis: blood-smear image + clinical text case review
+
+This project extends the Week 6 blood-cell image classifier (`Parasitized` vs `Uninfected`) with text-processing tasks and an experimental image-plus-text case-review workflow.
+
+The notebook follows this order:
+
+1. TF-IDF by hand
+2. SMS spam classification and error analysis
+3. Named Entity Recognition (NER)
+4. Regex-based structured field extraction
+5. Character Error Rate (CER) and OCR repair
+6. Masked image + text case record
+7. Check Your Understanding
+
+Each practical section includes a written explanation based on the notebook's recorded outputs.
+
+> **Important:** This is an educational Applied AI project. The image/text workflow is experimental decision support only. It is not a medical diagnostic system and must not replace review by a qualified healthcare or laboratory professional.
+
+---
+
+## 1. Project Overview
+
+The project explores how different AI and NLP techniques can process text, extract useful information, and combine textual evidence with a previously trained image classifier.
+
+The notebook uses:
+
+- TF-IDF to represent text numerically.
+- Logistic Regression to classify SMS messages as ham or spam.
+- spaCy for Named Entity Recognition.
+- Entity Ruler patterns to improve recognition of domain-specific entities.
+- Regular expressions to extract structured fields.
+- Character Error Rate to measure OCR quality.
+- EasyOCR to read a generated invoice image.
+- A Week 6 ResNet18 checkpoint to classify blood-smear images.
+- A JSON case-record function to combine image probabilities and masked clinical-note evidence.
+
+## 2. Part 1 — TF-IDF by Hand
+
+A small three-document corpus is used to demonstrate TF-IDF and cosine similarity.
+
+The notebook compares its manual calculation with scikit-learn's `TfidfVectorizer` output. For document 1:
+
+| Term | TF-IDF value |
+|---|---:|
+| `free` | 0.445 |
+| `now` | 0.345 |
+| `cash` | 0.584 |
+| `win` | 0.584 |
+
+The smooth IDF value for `free` is approximately **1.288**, because it appears in two of the three documents. The smooth IDF for `now` is **1.000**, because it appears in all three documents.
+
+The cosine similarity between documents 2 and 3 is approximately **0.544** (about **0.54**). A word appearing in every document receives less distinguishing weight than a word appearing in fewer documents.
+
+## 3. Part 2 — SMS Spam Classification
+
+### Dataset
+
+The notebook uses the **SMS Spam Collection** dataset located in the Kaggle environment.
+
+- Total messages: **5,572**
+- Ham messages: **4,825**
+- Spam messages: **747**
+- Spam share: **0.134** (13.4%)
+- Train/test split: 80% / 20%, stratified, with `random_state=42`
+- Test messages: **1,115**
+
+An always-ham baseline would achieve approximately **0.866** accuracy, which demonstrates why accuracy alone is not enough for an imbalanced classification task.
+
+### Models and results
+
+Two TF-IDF feature approaches are compared with Logistic Regression:
+
+| Model | TF-IDF features | Test macro-F1 | Spam precision | Spam recall |
+|---|---:|---:|---:|---:|
+| Word n-grams (1–2) | 12,128 | 0.974 | 0.979 | 0.933 |
+| Character n-grams (2–5) | 36,449 | **0.982** | **0.986** | **0.953** |
+
+The character model performs better on this test split and has higher spam recall.
+
+### Feature and error analysis
+
+The strongest spam-associated word features include `call`, `txt`, `free`, `text`, `reply`, `www`, `mobile`, and `claim`. Ham-associated features include `my`, `me`, `ok`, `that`, and `can`. These are learned associations, not reliable rules: legitimate messages can contain words that are common in spam.
+
+The word model's displayed error review contains **10 false negatives** and **3 false positives**. Some messages are ambiguous because they contain conversational wording or weak promotional cues. Dataset labels are used as supplied and are not independently verified in this project.
+
+Two example messages:
+
+| Message | Word-model spam probability | Character-model spam probability |
+|---|---:|---:|
+| `W1N a FR33 pr1ze!! txt CLAIM now` | 0.99 | 0.85 |
+| `kal milte hain, 5 baje` | 0.19 | 0.12 |
+
+Two additional locally worded examples show why context matters:
+
+| Example | Word-model spam probability | Character-model spam probability |
+|---|---:|---:|
+| Personal request mentioning a call, free time, and mobile load | 0.93 | 0.64 |
+| Disguised EasyPaisa account-block / bonus message | 0.66 | 0.60 |
+
+The first example may be a false alarm because it is phrased as a personal request. The second is suspicious but neither model's score is decisive. These examples suggest that local scam messages and spelling variations could be useful additions to future training data.
+
+## 4. Part 3 — Named Entity Recognition (NER)
+
+The notebook evaluates spaCy's `en_core_web_sm` model against a provided six-sentence gold set and a separate ten-sentence malaria/laboratory domain set.
+
+An entity is counted as correct only when both its text span and its entity label match the gold annotation.
+
+### Provided six-sentence gold set
+
+| Model | Precision | Recall | F1 |
+|---|---:|---:|---:|
+| spaCy baseline | 0.571 | 0.500 | 0.533 |
+| spaCy + Entity Ruler | 0.875 | 0.875 | 0.875 |
+
+The Entity Ruler improves recognition for patterns such as Pakistani organisations, money expressions, facility names, and numeric dates.
+
+### Custom malaria/laboratory domain set
+
+The first five sentences are used to design rules. Sentences 6–10 are held out for evaluation.
+
+| Evaluation subset | Baseline F1 | After Entity Ruler |
+|---|---:|---:|
+| Rule-writing sentences 1–5 | 0.545 | **1.000** |
+| Held-out sentences 6–10 | 0.778 | **0.944** |
+
+The held-out result is more informative because those sentences were not used to write the rules. However, the set is small and was created within this project, so it does not establish broad clinical NER performance.
+
+## 5. Part 4 — Regex-Based Structured Field Extraction
+
+The notebook defines regular-expression patterns for:
+
+- Pakistan-style CNIC numbers.
+- Pakistani mobile numbers.
+- Amounts in PKR/Rs formats.
+- Numeric dates.
+- Email addresses.
+- Invoice numbers.
+- Four-digit slide IDs after `SL-`.
+- Temperatures in the configured 35–42 °C range.
+- Haemoglobin values followed by `g/dL`, with at most one decimal place.
+
+The displayed general tests include successful extraction of a CNIC, mobile number, amount, date, email, and invoice number, plus negative tests that reject an unrelated long number and a room/floor number.
+
+All **7 project-specific tests passed**, including positive and negative examples. The tests include extraction of slide ID `SL-2041`, temperature `39.5 °C`, Hb `9.8 g/dL`, a mobile number, a date, and an amount. They also reject examples such as `SL-12`, `SL-12345`, room temperature `25 °C`, Hb `9.88 g/dL`, and an unrelated ticket number.
+
+The notebook also demonstrates how loose patterns can overmatch. The final patterns use stricter boundaries, digit counts, and value ranges. Regex results still require validation before being treated as verified facts.
+
+## 6. Part 5 — Character Error Rate and OCR
+
+Character Error Rate is calculated as:
+
+\[
+CER = \frac{S + D + I}{N}
+\]
+
+where `S` is substitutions, `D` is deletions, `I` is insertions, and `N` is the number of characters in the reference text.
+
+### Controlled OCR correction examples
+
+| Example | CER before correction | CER after correction |
+|---|---:|---:|
+| `Invoice N0. 4417` → `Invoice No. 4417` | 0.062 | 0.000 |
+| `Total: PKR 12,5O0` → `Total: PKR 12,500` | 0.059 | 0.000 |
+| `Due 3O/09/2O26` → `Due 30/09/2026` | 0.143 | 0.000 |
+
+The correction rules replace letter-like characters with digits in numeric contexts and correct `N0.` to `No.`.
+
+### EasyOCR invoice example
+
+The notebook generates a clean invoice image and runs EasyOCR on it. The OCR output matches the generated reference text exactly:
+
+- Raw CER: **0.000**
+- CER after correction: **0.000**
+
+This is a clean, high-contrast synthetic invoice, not a difficult real-world phone photograph. The zero CER result should not be generalised to scanned, blurred, skewed, handwritten, or low-resolution documents.
+
+## 7. Part 6 — Masked Image + Text Case Record
+
+The notebook reloads the Week 6 ResNet18 checkpoint with:
+
+- Backbone: `resnet18`
+- Input size: `224 × 224`
+- Colour mode: RGB (`grayscale=False`)
+- Classes: `Parasitized` and `Uninfected`
+
+### Example image predictions
+
+| Example | Parasitized probability | Uninfected probability |
+|---|---:|---:|
+| Selected Parasitized image | 1.000 | 0.000 |
+| Selected Uninfected image | 0.003 | 0.997 |
+
+The `case_record` function masks CNIC and phone-number patterns before running entity and field extraction. The recorded output confirms:
+
+- `Phone leaked? False`
+- `CNIC leaked? False`
+
+The JSON record includes image probabilities, the masked note, extracted entities and fields, warning terms, a decision label, reasons, and a human-review disclaimer.
+
+### Case-record interpretation
+
+For the selected Parasitized image, the record returns `REFER`. The reasons shown by the code are the image model's Parasitized probability and the note's `fever` and `chills` terms.
+
+When the selected Uninfected image is paired with the same note, the record still returns `REFER` because the text contains those terms, even though the image model's Parasitized probability is 0.003. This demonstrates that disagreement is sent for human review rather than allowing one input to silently overrule the other.
+
+The `REFER` label is a rule-based workflow output, **not a medical triage decision or diagnosis**.
+
+### Privacy and NER limitations
+
+The output masks phone and CNIC patterns before extraction, but it still contains a person's name and other contextual details. The NER output also labels `24` and `4 days` as `DATE` and the remaining `CNIC` placeholder as `ORG`. These are extraction errors and show that masking identifiers alone does not fully de-identify a record.
+
+Names, dates, locations, image filenames, and other contextual clues may also identify someone. Further de-identification and human privacy review are required before records are shared.
+
+## 8. Main Limitations and Responsible Use
+
+1. The SMS model is trained and evaluated on a public SMS dataset; it is not a clinical text classifier.
+2. The NER evaluation sets are small. The custom held-out set contains only five sentences.
+3. Regex patterns cover specific formats and may fail on unfamiliar formats or ambiguous text.
+4. The OCR demonstration uses a clean generated invoice; it does not represent the full range of real document conditions.
+5. The Week 6 image model has not been independently clinically validated.
+6. The image/text case-record rules are simple, transparent examples and are not a validated medical decision process.
+7. Masking phone and CNIC patterns does not remove all personally identifying information.
+
+A qualified professional must review any real clinical information and make all relevant decisions. The model and case-record workflow must not be used independently for diagnosis or treatment.
+
+## 9. Tools and Libraries
+
+The notebook uses the following Python tools and libraries:
+
+- Python
+- NumPy
+- pandas
+- scikit-learn
+- spaCy (`en_core_web_sm`)
+- Regular expressions (`re`)
+- EasyOCR
+- Pillow (PIL)
+- Matplotlib
+- PyTorch
+- torchvision
+- JSON and standard Python utilities
+
+The notebook expects the Kaggle SMS Spam Collection dataset and the Week 6 malaria image dataset/checkpoint to be available in the configured Kaggle input paths. EasyOCR may need to download its recognition model the first time it is run; the notebook comments that Internet access should be enabled in Kaggle for that first download.
+
+## 10. How to Run
+
+1. Open the notebook in Kaggle or a compatible Jupyter environment.
+2. Attach the SMS Spam Collection dataset.
+3. Attach the malaria cell-image dataset and the Week 6 model checkpoint/archive expected by the notebook.
+4. Install or enable the required libraries and the spaCy English model.
+5. If EasyOCR has not downloaded its model before, enable Internet access for the first run.
+6. Run the notebook cells in order.
+
+Exact dataset paths and checkpoint discovery logic are defined in the notebook and may need updating if your Kaggle input names differ.
+
+## 11. Conclusion
+
+Week 7 demonstrates a range of applied AI techniques, from TF-IDF and SMS classification to NER, regex extraction, OCR evaluation, and an experimental multimodal case record. The results show that character n-grams improved SMS spam macro-F1 over word n-grams, Entity Ruler patterns improved the measured NER scores, strict regex patterns passed the included tests, and context-based corrections fixed the controlled OCR examples.
+
+The most important lesson is that good model scores are not enough on their own. Systems that process sensitive or clinical information also need careful evaluation, privacy protection, transparent reasoning, and qualified human oversight.
+
+## LinkedIn Post Draft
+
+Week 7 of Applied AI: I extended my Week 6 malaria blood-smear classifier into a text and multimodal AI workflow.
+
+I compared word and character TF-IDF models on the SMS Spam Collection. The character model achieved a macro-F1 of **0.982**, compared with **0.974** for word features. I also evaluated spaCy NER and improved F1 on my small held-out malaria/laboratory sentence set from **0.778** to **0.944** using domain-specific entity rules.
+
+The workflow also extracts structured fields with regex, checks OCR quality with character error rate, masks phone and CNIC identifiers before extraction, and combines image probabilities with text evidence in a transparent JSON case record.
+
+A key lesson: multimodal systems should explain their evidence, protect personal information, and send disagreements for human review—not make clinical decisions independently.
+
+#AppliedAI #NLP #spaCy #ComputerVision #MultimodalAI #LearningInPublic
